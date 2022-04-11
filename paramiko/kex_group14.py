@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 """
 Standard SSH key exchange ("kex" if you wanna sound cool).  Diffie-Hellman of
@@ -22,7 +22,7 @@ Standard SSH key exchange ("kex" if you wanna sound cool).  Diffie-Hellman of
 """
 
 from paramiko.kex_group1 import KexGroup1
-from hashlib import sha1, sha256
+from hashlib import sha1
 
 
 class KexGroup14(KexGroup1):
@@ -33,8 +33,3 @@ class KexGroup14(KexGroup1):
 
     name = "diffie-hellman-group14-sha1"
     hash_algo = sha1
-
-
-class KexGroup14SHA256(KexGroup14):
-    name = "diffie-hellman-group14-sha256"
-    hash_algo = sha256

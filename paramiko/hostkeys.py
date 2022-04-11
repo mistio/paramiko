@@ -14,17 +14,13 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 
 import binascii
 import os
-import sys
 
-if sys.version_info[:2] >= (3, 3):
-    from collections.abc import MutableMapping
-else:
-    from collections import MutableMapping
+from collections import MutableMapping
 from hashlib import sha1
 from hmac import HMAC
 
@@ -156,7 +152,6 @@ class HostKeys(MutableMapping):
                 for e in list(self._entries):
                     if e.key.get_name() == key:
                         self._entries.remove(e)
-                        break
                 else:
                     raise KeyError(key)
 

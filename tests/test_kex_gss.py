@@ -17,7 +17,7 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 """
 Unit Tests for the GSS-API / SSPI SSHv2 Diffie-Hellman Key Exchange and user
@@ -31,7 +31,7 @@ import unittest
 
 import paramiko
 
-from .util import needs_gssapi, KerberosTestCase, update_env
+from .util import needs_gssapi
 
 
 class NullServer(paramiko.ServerInterface):
@@ -53,22 +53,27 @@ class NullServer(paramiko.ServerInterface):
         return paramiko.OPEN_SUCCEEDED
 
     def check_channel_exec_request(self, channel, command):
-        if command != b"yes":
+        if command != "yes":
             return False
         return True
 
 
 @needs_gssapi
-class GSSKexTest(KerberosTestCase):
+class GSSKexTest(unittest.TestCase):
+    @staticmethod
+    def init(username, hostname):
+        global krb5_principal, targ_name
+        krb5_principal = username
+        targ_name = hostname
+
     def setUp(self):
-        self.username = self.realm.user_princ
-        self.hostname = socket.getfqdn(self.realm.hostname)
+        self.username = krb5_principal
+        self.hostname = socket.getfqdn(targ_name)
         self.sockl = socket.socket()
-        self.sockl.bind((self.realm.hostname, 0))
+        self.sockl.bind((targ_name, 0))
         self.sockl.listen(1)
         self.addr, self.port = self.sockl.getsockname()
         self.event = threading.Event()
-        update_env(self, self.realm.env)
         thread = threading.Thread(target=self._run)
         thread.start()
 
@@ -82,7 +87,7 @@ class GSSKexTest(KerberosTestCase):
         self.ts = paramiko.Transport(self.socks, gss_kex=True)
         host_key = paramiko.RSAKey.from_private_key_file("tests/test_rsa.key")
         self.ts.add_server_key(host_key)
-        self.ts.set_gss_host(self.realm.hostname)
+        self.ts.set_gss_host(targ_name)
         try:
             self.ts.load_server_moduli()
         except:
@@ -137,7 +142,7 @@ class GSSKexTest(KerberosTestCase):
         stdout.close()
         stderr.close()
 
-    def test_gsskex_and_auth(self):
+    def test_1_gsskex_and_auth(self):
         """
         Verify that Paramiko can handle SSHv2 GSS-API / SSPI authenticated
         Diffie-Hellman Key Exchange and user authentication with the GSS-API
@@ -145,9 +150,7 @@ class GSSKexTest(KerberosTestCase):
         """
         self._test_gsskex_and_auth(gss_host=None)
 
-    # To be investigated, see https://github.com/paramiko/paramiko/issues/1312
-    @unittest.expectedFailure
-    def test_gsskex_and_auth_rekey(self):
+    def test_2_gsskex_and_auth_rekey(self):
         """
         Verify that Paramiko can rekey.
         """

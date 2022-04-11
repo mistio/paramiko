@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 # flake8: noqa
 import sys
@@ -29,23 +29,15 @@ from paramiko.client import (
 )
 from paramiko.auth_handler import AuthHandler
 from paramiko.ssh_gss import GSSAuth, GSS_AUTH_AVAILABLE, GSS_EXCEPTIONS
-from paramiko.channel import (
-    Channel,
-    ChannelFile,
-    ChannelStderrFile,
-    ChannelStdinFile,
-)
+from paramiko.channel import Channel, ChannelFile
 from paramiko.ssh_exception import (
-    AuthenticationException,
-    BadAuthenticationType,
-    BadHostKeyException,
-    ChannelException,
-    ConfigParseError,
-    CouldNotCanonicalize,
-    IncompatiblePeer,
-    PasswordRequiredException,
-    ProxyCommandFailure,
     SSHException,
+    PasswordRequiredException,
+    BadAuthenticationType,
+    ChannelException,
+    BadHostKeyException,
+    AuthenticationException,
+    ProxyCommandFailure,
 )
 from paramiko.server import ServerInterface, SubsystemHandler, InteractiveQuery
 from paramiko.rsakey import RSAKey
@@ -66,7 +58,7 @@ from paramiko.file import BufferedFile
 from paramiko.agent import Agent, AgentKey
 from paramiko.pkey import PKey, PublicBlob
 from paramiko.hostkeys import HostKeys
-from paramiko.config import SSHConfig, SSHConfigDict
+from paramiko.config import SSHConfig
 from paramiko.proxy import ProxyCommand
 
 from paramiko.common import (
@@ -108,8 +100,6 @@ __all__ = [
     "BufferedFile",
     "Channel",
     "ChannelException",
-    "ConfigParseError",
-    "CouldNotCanonicalize",
     "DSSKey",
     "ECDSAKey",
     "Ed25519Key",
@@ -132,7 +122,6 @@ __all__ = [
     "SFTPServerInterface",
     "SSHClient",
     "SSHConfig",
-    "SSHConfigDict",
     "SSHException",
     "SecurityOptions",
     "ServerInterface",

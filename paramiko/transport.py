@@ -15,7 +15,7 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 """
 Core protocol implementation
@@ -84,17 +84,13 @@ from paramiko.common import (
     HIGHEST_USERAUTH_MESSAGE_ID,
     MSG_UNIMPLEMENTED,
     MSG_NAMES,
-    MSG_EXT_INFO,
-    cMSG_EXT_INFO,
 )
 from paramiko.compress import ZlibCompressor, ZlibDecompressor
 from paramiko.dsskey import DSSKey
 from paramiko.ed25519key import Ed25519Key
-from paramiko.kex_curve25519 import KexCurve25519
 from paramiko.kex_gex import KexGex, KexGexSHA256
 from paramiko.kex_group1 import KexGroup1
-from paramiko.kex_group14 import KexGroup14, KexGroup14SHA256
-from paramiko.kex_group16 import KexGroup16SHA512
+from paramiko.kex_group14 import KexGroup14
 from paramiko.kex_ecdh_nist import KexNistp256, KexNistp384, KexNistp521
 from paramiko.kex_gss import KexGSSGex, KexGSSGroup1, KexGSSGroup14
 from paramiko.message import Message
@@ -110,7 +106,6 @@ from paramiko.ssh_exception import (
     SSHException,
     BadAuthenticationType,
     ChannelException,
-    IncompatiblePeer,
     ProxyCommandFailure,
 )
 from paramiko.util import retry_on_signal, ClosingContextManager, clamp_value
@@ -149,9 +144,6 @@ class Transport(threading.Thread, ClosingContextManager):
 
     # These tuples of algorithm identifiers are in preference order; do not
     # reorder without reason!
-    # NOTE: if you need to modify these, we suggest leveraging the
-    # `disabled_algorithms` constructor argument (also available in SSHClient)
-    # instead of monkeypatching or subclassing.
     _preferred_ciphers = (
         "aes128-ctr",
         "aes192-ctr",
@@ -165,32 +157,16 @@ class Transport(threading.Thread, ClosingContextManager):
     _preferred_macs = (
         "hmac-sha2-256",
         "hmac-sha2-512",
-        "hmac-sha2-256-etm@openssh.com",
-        "hmac-sha2-512-etm@openssh.com",
         "hmac-sha1",
         "hmac-md5",
         "hmac-sha1-96",
         "hmac-md5-96",
     )
-    # ~= HostKeyAlgorithms in OpenSSH land
     _preferred_keys = (
         "ssh-ed25519",
         "ecdsa-sha2-nistp256",
         "ecdsa-sha2-nistp384",
         "ecdsa-sha2-nistp521",
-        "rsa-sha2-512",
-        "rsa-sha2-256",
-        "ssh-rsa",
-        "ssh-dss",
-    )
-    # ~= PubKeyAcceptedAlgorithms
-    _preferred_pubkeys = (
-        "ssh-ed25519",
-        "ecdsa-sha2-nistp256",
-        "ecdsa-sha2-nistp384",
-        "ecdsa-sha2-nistp521",
-        "rsa-sha2-512",
-        "rsa-sha2-256",
         "ssh-rsa",
         "ssh-dss",
     )
@@ -198,15 +174,11 @@ class Transport(threading.Thread, ClosingContextManager):
         "ecdh-sha2-nistp256",
         "ecdh-sha2-nistp384",
         "ecdh-sha2-nistp521",
-        "diffie-hellman-group16-sha512",
         "diffie-hellman-group-exchange-sha256",
-        "diffie-hellman-group14-sha256",
         "diffie-hellman-group-exchange-sha1",
         "diffie-hellman-group14-sha1",
         "diffie-hellman-group1-sha1",
     )
-    if KexCurve25519.is_available():
-        _preferred_kex = ("curve25519-sha256@libssh.org",) + _preferred_kex
     _preferred_gsskex = (
         "gss-gex-sha1-toWM5Slw5Ew8Mqkay+al2g==",
         "gss-group14-sha1-toWM5Slw5Ew8Mqkay+al2g==",
@@ -269,24 +241,14 @@ class Transport(threading.Thread, ClosingContextManager):
         "hmac-sha1": {"class": sha1, "size": 20},
         "hmac-sha1-96": {"class": sha1, "size": 12},
         "hmac-sha2-256": {"class": sha256, "size": 32},
-        "hmac-sha2-256-etm@openssh.com": {"class": sha256, "size": 32},
         "hmac-sha2-512": {"class": sha512, "size": 64},
-        "hmac-sha2-512-etm@openssh.com": {"class": sha512, "size": 64},
         "hmac-md5": {"class": md5, "size": 16},
         "hmac-md5-96": {"class": md5, "size": 12},
     }
 
     _key_info = {
-        # TODO: at some point we will want to drop this as it's no longer
-        # considered secure due to using SHA-1 for signatures. OpenSSH 8.8 no
-        # longer supports it. Question becomes at what point do we want to
-        # prevent users with older setups from using this?
         "ssh-rsa": RSAKey,
         "ssh-rsa-cert-v01@openssh.com": RSAKey,
-        "rsa-sha2-256": RSAKey,
-        "rsa-sha2-256-cert-v01@openssh.com": RSAKey,
-        "rsa-sha2-512": RSAKey,
-        "rsa-sha2-512-cert-v01@openssh.com": RSAKey,
         "ssh-dss": DSSKey,
         "ssh-dss-cert-v01@openssh.com": DSSKey,
         "ecdsa-sha2-nistp256": ECDSAKey,
@@ -304,8 +266,6 @@ class Transport(threading.Thread, ClosingContextManager):
         "diffie-hellman-group14-sha1": KexGroup14,
         "diffie-hellman-group-exchange-sha1": KexGex,
         "diffie-hellman-group-exchange-sha256": KexGexSHA256,
-        "diffie-hellman-group14-sha256": KexGroup14SHA256,
-        "diffie-hellman-group16-sha512": KexGroup16SHA512,
         "gss-group1-sha1-toWM5Slw5Ew8Mqkay+al2g==": KexGSSGroup1,
         "gss-group14-sha1-toWM5Slw5Ew8Mqkay+al2g==": KexGSSGroup14,
         "gss-gex-sha1-toWM5Slw5Ew8Mqkay+al2g==": KexGSSGex,
@@ -313,8 +273,6 @@ class Transport(threading.Thread, ClosingContextManager):
         "ecdh-sha2-nistp384": KexNistp384,
         "ecdh-sha2-nistp521": KexNistp521,
     }
-    if KexCurve25519.is_available():
-        _kex_info["curve25519-sha256@libssh.org"] = KexCurve25519
 
     _compression_info = {
         # zlib@openssh.com is just zlib, but only turned on after a successful
@@ -335,8 +293,6 @@ class Transport(threading.Thread, ClosingContextManager):
         default_max_packet_size=DEFAULT_MAX_PACKET_SIZE,
         gss_kex=False,
         gss_deleg_creds=True,
-        disabled_algorithms=None,
-        server_sig_algs=True,
     ):
         """
         Create a new SSH session over an existing socket, or socket-like
@@ -377,46 +333,13 @@ class Transport(threading.Thread, ClosingContextManager):
         :param int default_max_packet_size:
             sets the default max packet size on the transport. (defaults to
             32768)
-        :param bool gss_kex:
-            Whether to enable GSSAPI key exchange when GSSAPI is in play.
-            Default: ``False``.
-        :param bool gss_deleg_creds:
-            Whether to enable GSSAPI credential delegation when GSSAPI is in
-            play. Default: ``True``.
-        :param dict disabled_algorithms:
-            If given, must be a dictionary mapping algorithm type to an
-            iterable of algorithm identifiers, which will be disabled for the
-            lifetime of the transport.
-
-            Keys should match the last word in the class' builtin algorithm
-            tuple attributes, such as ``"ciphers"`` to disable names within
-            ``_preferred_ciphers``; or ``"kex"`` to disable something defined
-            inside ``_preferred_kex``. Values should exactly match members of
-            the matching attribute.
-
-            For example, if you need to disable
-            ``diffie-hellman-group16-sha512`` key exchange (perhaps because
-            your code talks to a server which implements it differently from
-            Paramiko), specify ``disabled_algorithms={"kex":
-            ["diffie-hellman-group16-sha512"]}``.
-        :param bool server_sig_algs:
-            Whether to send an extra message to compatible clients, in server
-            mode, with a list of supported pubkey algorithms. Default:
-            ``True``.
 
         .. versionchanged:: 1.15
             Added the ``default_window_size`` and ``default_max_packet_size``
             arguments.
-        .. versionchanged:: 1.15
-            Added the ``gss_kex`` and ``gss_deleg_creds`` kwargs.
-        .. versionchanged:: 2.6
-            Added the ``disabled_algorithms`` kwarg.
-        .. versionchanged:: 2.9
-            Added the ``server_sig_algs`` kwarg.
         """
         self.active = False
         self.hostname = None
-        self.server_extensions = {}
 
         if isinstance(sock, string_types):
             # convert "host:port" into (host, port)
@@ -521,8 +444,6 @@ class Transport(threading.Thread, ClosingContextManager):
         self.handshake_timeout = 15
         # how long (seconds) to wait for the auth response.
         self.auth_timeout = 30
-        self.disabled_algorithms = disabled_algorithms or {}
-        self.server_sig_algs = server_sig_algs
 
         # server mode:
         self.server_mode = False
@@ -531,38 +452,6 @@ class Transport(threading.Thread, ClosingContextManager):
         self.server_accepts = []
         self.server_accept_cv = threading.Condition(self.lock)
         self.subsystem_table = {}
-
-    def _filter_algorithm(self, type_):
-        default = getattr(self, "_preferred_{}".format(type_))
-        return tuple(
-            x
-            for x in default
-            if x not in self.disabled_algorithms.get(type_, [])
-        )
-
-    @property
-    def preferred_ciphers(self):
-        return self._filter_algorithm("ciphers")
-
-    @property
-    def preferred_macs(self):
-        return self._filter_algorithm("macs")
-
-    @property
-    def preferred_keys(self):
-        return self._filter_algorithm("keys")
-
-    @property
-    def preferred_pubkeys(self):
-        return self._filter_algorithm("pubkeys")
-
-    @property
-    def preferred_kex(self):
-        return self._filter_algorithm("kex")
-
-    @property
-    def preferred_compression(self):
-        return self._filter_algorithm("compression")
 
     def __repr__(self):
         """
@@ -782,12 +671,6 @@ class Transport(threading.Thread, ClosingContextManager):
             the host key to add, usually an `.RSAKey` or `.DSSKey`.
         """
         self.server_key_dict[key.get_name()] = key
-        # Handle SHA-2 extensions for RSA by ensuring that lookups into
-        # self.server_key_dict will yield this key for any of the algorithm
-        # names.
-        if isinstance(key, RSAKey):
-            self.server_key_dict["rsa-sha2-256"] = key
-            self.server_key_dict["rsa-sha2-512"] = key
 
     def get_server_key(self):
         """
@@ -1325,17 +1208,7 @@ class Transport(threading.Thread, ClosingContextManager):
             Added the ``gss_trust_dns`` argument.
         """
         if hostkey is not None:
-            # TODO: a more robust implementation would be to ask each key class
-            # for its nameS plural, and just use that.
-            # TODO: that could be used in a bunch of other spots too
-            if isinstance(hostkey, RSAKey):
-                self._preferred_keys = [
-                    "rsa-sha2-512",
-                    "rsa-sha2-256",
-                    "ssh-rsa",
-                ]
-            else:
-                self._preferred_keys = [hostkey.get_name()]
+            self._preferred_keys = [hostkey.get_name()]
 
         self.set_gss_host(
             gss_host=gss_host,
@@ -2181,12 +2054,7 @@ class Transport(threading.Thread, ClosingContextManager):
                             self._send_message(msg)
                     self.packetizer.complete_handshake()
             except SSHException as e:
-                self._log(
-                    ERROR,
-                    "Exception ({}): {}".format(
-                        "server" if self.server_mode else "client", e
-                    ),
-                )
+                self._log(ERROR, "Exception: " + str(e))
                 self._log(ERROR, util.tb_strings())
                 self.saved_exception = e
             except EOFError as e:
@@ -2236,7 +2104,7 @@ class Transport(threading.Thread, ClosingContextManager):
         # Log useful, non-duplicative line re: an agreed-upon algorithm.
         # Old code implied algorithms could be asymmetrical (different for
         # inbound vs outbound) so we preserve that possibility.
-        msg = "{}: ".format(which)
+        msg = "{} agreed: ".format(which)
         if local == remote:
             msg += local
         else:
@@ -2297,7 +2165,7 @@ class Transport(threading.Thread, ClosingContextManager):
         client = segs[2]
         if version != "1.99" and version != "2.0":
             msg = "Incompatible version ({} instead of 2.0)"
-            raise IncompatiblePeer(msg.format(version))
+            raise SSHException(msg.format(version))
         msg = "Connected (version {}, client {})".format(version, client)
         self._log(INFO, msg)
 
@@ -2313,10 +2181,13 @@ class Transport(threading.Thread, ClosingContextManager):
             self.clear_to_send_lock.release()
         self.gss_kex_used = False
         self.in_kex = True
-        kex_algos = list(self.preferred_kex)
         if self.server_mode:
             mp_required_prefix = "diffie-hellman-group-exchange-sha"
-            kex_mp = [k for k in kex_algos if k.startswith(mp_required_prefix)]
+            kex_mp = [
+                k
+                for k in self._preferred_kex
+                if k.startswith(mp_required_prefix)
+            ]
             if (self._modulus_pack is None) and (len(kex_mp) > 0):
                 # can't do group-exchange if we don't have a pack of potential
                 # primes
@@ -2329,108 +2200,71 @@ class Transport(threading.Thread, ClosingContextManager):
             available_server_keys = list(
                 filter(
                     list(self.server_key_dict.keys()).__contains__,
-                    # TODO: ensure tests will catch if somebody streamlines
-                    # this by mistake - case is the admittedly silly one where
-                    # the only calls to add_server_key() contain keys which
-                    # were filtered out of the below via disabled_algorithms.
-                    # If this is streamlined, we would then be allowing the
-                    # disabled algorithm(s) for hostkey use
-                    # TODO: honestly this prob just wants to get thrown out
-                    # when we make kex configuration more straightforward
-                    self.preferred_keys,
+                    self._preferred_keys,
                 )
             )
         else:
-            available_server_keys = self.preferred_keys
-            # Signal support for MSG_EXT_INFO.
-            # NOTE: doing this here handily means we don't even consider this
-            # value when agreeing on real kex algo to use (which is a common
-            # pitfall when adding this apparently).
-            kex_algos.append("ext-info-c")
+            available_server_keys = self._preferred_keys
 
         m = Message()
         m.add_byte(cMSG_KEXINIT)
         m.add_bytes(os.urandom(16))
-        m.add_list(kex_algos)
+        m.add_list(self._preferred_kex)
         m.add_list(available_server_keys)
-        m.add_list(self.preferred_ciphers)
-        m.add_list(self.preferred_ciphers)
-        m.add_list(self.preferred_macs)
-        m.add_list(self.preferred_macs)
-        m.add_list(self.preferred_compression)
-        m.add_list(self.preferred_compression)
+        m.add_list(self._preferred_ciphers)
+        m.add_list(self._preferred_ciphers)
+        m.add_list(self._preferred_macs)
+        m.add_list(self._preferred_macs)
+        m.add_list(self._preferred_compression)
+        m.add_list(self._preferred_compression)
         m.add_string(bytes())
         m.add_string(bytes())
         m.add_boolean(False)
         m.add_int(0)
         # save a copy for later (needed to compute a hash)
-        self.local_kex_init = self._latest_kex_init = m.asbytes()
+        self.local_kex_init = m.asbytes()
         self._send_message(m)
 
-    def _really_parse_kex_init(self, m, ignore_first_byte=False):
-        parsed = {}
-        if ignore_first_byte:
-            m.get_byte()
-        m.get_bytes(16)  # cookie, discarded
-        parsed["kex_algo_list"] = m.get_list()
-        parsed["server_key_algo_list"] = m.get_list()
-        parsed["client_encrypt_algo_list"] = m.get_list()
-        parsed["server_encrypt_algo_list"] = m.get_list()
-        parsed["client_mac_algo_list"] = m.get_list()
-        parsed["server_mac_algo_list"] = m.get_list()
-        parsed["client_compress_algo_list"] = m.get_list()
-        parsed["server_compress_algo_list"] = m.get_list()
-        parsed["client_lang_list"] = m.get_list()
-        parsed["server_lang_list"] = m.get_list()
-        parsed["kex_follows"] = m.get_boolean()
-        m.get_int()  # unused
-        return parsed
-
-    def _get_latest_kex_init(self):
-        return self._really_parse_kex_init(
-            Message(self._latest_kex_init), ignore_first_byte=True
-        )
-
     def _parse_kex_init(self, m):
-        parsed = self._really_parse_kex_init(m)
-        kex_algo_list = parsed["kex_algo_list"]
-        server_key_algo_list = parsed["server_key_algo_list"]
-        client_encrypt_algo_list = parsed["client_encrypt_algo_list"]
-        server_encrypt_algo_list = parsed["server_encrypt_algo_list"]
-        client_mac_algo_list = parsed["client_mac_algo_list"]
-        server_mac_algo_list = parsed["server_mac_algo_list"]
-        client_compress_algo_list = parsed["client_compress_algo_list"]
-        server_compress_algo_list = parsed["server_compress_algo_list"]
-        client_lang_list = parsed["client_lang_list"]
-        server_lang_list = parsed["server_lang_list"]
-        kex_follows = parsed["kex_follows"]
+        m.get_bytes(16)  # cookie, discarded
+        kex_algo_list = m.get_list()
+        server_key_algo_list = m.get_list()
+        client_encrypt_algo_list = m.get_list()
+        server_encrypt_algo_list = m.get_list()
+        client_mac_algo_list = m.get_list()
+        server_mac_algo_list = m.get_list()
+        client_compress_algo_list = m.get_list()
+        server_compress_algo_list = m.get_list()
+        client_lang_list = m.get_list()
+        server_lang_list = m.get_list()
+        kex_follows = m.get_boolean()
+        m.get_int()  # unused
 
-        self._log(DEBUG, "=== Key exchange possibilities ===")
-        for prefix, value in (
-            ("kex algos", kex_algo_list),
-            ("server key", server_key_algo_list),
-            # TODO: shouldn't these two lines say "cipher" to match usual
-            # terminology (including elsewhere in paramiko!)?
-            ("client encrypt", client_encrypt_algo_list),
-            ("server encrypt", server_encrypt_algo_list),
-            ("client mac", client_mac_algo_list),
-            ("server mac", server_mac_algo_list),
-            ("client compress", client_compress_algo_list),
-            ("server compress", server_compress_algo_list),
-            ("client lang", client_lang_list),
-            ("server lang", server_lang_list),
-        ):
-            if value == [""]:
-                value = ["<none>"]
-            value = ", ".join(value)
-            self._log(DEBUG, "{}: {}".format(prefix, value))
-        self._log(DEBUG, "kex follows: {}".format(kex_follows))
-        self._log(DEBUG, "=== Key exchange agreements ===")
-
-        # Strip out ext-info "kex algo"
-        self._remote_ext_info = None
-        if kex_algo_list[-1].startswith("ext-info-"):
-            self._remote_ext_info = kex_algo_list.pop()
+        self._log(
+            DEBUG,
+            "kex algos:"
+            + str(kex_algo_list)
+            + " server key:"
+            + str(server_key_algo_list)
+            + " client encrypt:"
+            + str(client_encrypt_algo_list)
+            + " server encrypt:"
+            + str(server_encrypt_algo_list)
+            + " client mac:"
+            + str(client_mac_algo_list)
+            + " server mac:"
+            + str(server_mac_algo_list)
+            + " client compress:"
+            + str(client_compress_algo_list)
+            + " server compress:"
+            + str(server_compress_algo_list)
+            + " client lang:"
+            + str(client_lang_list)
+            + " server lang:"
+            + str(server_lang_list)
+            + " kex follows?"
+            + str(kex_follows),
+        )
 
         # as a server, we pick the first item in the client's list that we
         # support.
@@ -2438,27 +2272,24 @@ class Transport(threading.Thread, ClosingContextManager):
         # supports.
         if self.server_mode:
             agreed_kex = list(
-                filter(self.preferred_kex.__contains__, kex_algo_list)
+                filter(self._preferred_kex.__contains__, kex_algo_list)
             )
         else:
             agreed_kex = list(
-                filter(kex_algo_list.__contains__, self.preferred_kex)
+                filter(kex_algo_list.__contains__, self._preferred_kex)
             )
         if len(agreed_kex) == 0:
-            # TODO: do an auth-overhaul style aggregate exception here?
-            # TODO: would let us streamline log output & show all failures up
-            # front
-            raise IncompatiblePeer(
+            raise SSHException(
                 "Incompatible ssh peer (no acceptable kex algorithm)"
             )  # noqa
         self.kex_engine = self._kex_info[agreed_kex[0]](self)
-        self._log(DEBUG, "Kex: {}".format(agreed_kex[0]))
+        self._log(DEBUG, "Kex agreed: {}".format(agreed_kex[0]))
 
         if self.server_mode:
             available_server_keys = list(
                 filter(
                     list(self.server_key_dict.keys()).__contains__,
-                    self.preferred_keys,
+                    self._preferred_keys,
                 )
             )
             agreed_keys = list(
@@ -2468,15 +2299,15 @@ class Transport(threading.Thread, ClosingContextManager):
             )
         else:
             agreed_keys = list(
-                filter(server_key_algo_list.__contains__, self.preferred_keys)
+                filter(server_key_algo_list.__contains__, self._preferred_keys)
             )
         if len(agreed_keys) == 0:
-            raise IncompatiblePeer(
+            raise SSHException(
                 "Incompatible ssh peer (no acceptable host key)"
             )  # noqa
         self.host_key_type = agreed_keys[0]
         if self.server_mode and (self.get_server_key() is None):
-            raise IncompatiblePeer(
+            raise SSHException(
                 "Incompatible ssh peer (can't match requested host key type)"
             )  # noqa
         self._log_agreement("HostKey", agreed_keys[0], agreed_keys[0])
@@ -2484,13 +2315,13 @@ class Transport(threading.Thread, ClosingContextManager):
         if self.server_mode:
             agreed_local_ciphers = list(
                 filter(
-                    self.preferred_ciphers.__contains__,
+                    self._preferred_ciphers.__contains__,
                     server_encrypt_algo_list,
                 )
             )
             agreed_remote_ciphers = list(
                 filter(
-                    self.preferred_ciphers.__contains__,
+                    self._preferred_ciphers.__contains__,
                     client_encrypt_algo_list,
                 )
             )
@@ -2498,17 +2329,17 @@ class Transport(threading.Thread, ClosingContextManager):
             agreed_local_ciphers = list(
                 filter(
                     client_encrypt_algo_list.__contains__,
-                    self.preferred_ciphers,
+                    self._preferred_ciphers,
                 )
             )
             agreed_remote_ciphers = list(
                 filter(
                     server_encrypt_algo_list.__contains__,
-                    self.preferred_ciphers,
+                    self._preferred_ciphers,
                 )
             )
         if len(agreed_local_ciphers) == 0 or len(agreed_remote_ciphers) == 0:
-            raise IncompatiblePeer(
+            raise SSHException(
                 "Incompatible ssh server (no acceptable ciphers)"
             )  # noqa
         self.local_cipher = agreed_local_ciphers[0]
@@ -2519,22 +2350,20 @@ class Transport(threading.Thread, ClosingContextManager):
 
         if self.server_mode:
             agreed_remote_macs = list(
-                filter(self.preferred_macs.__contains__, client_mac_algo_list)
+                filter(self._preferred_macs.__contains__, client_mac_algo_list)
             )
             agreed_local_macs = list(
-                filter(self.preferred_macs.__contains__, server_mac_algo_list)
+                filter(self._preferred_macs.__contains__, server_mac_algo_list)
             )
         else:
             agreed_local_macs = list(
-                filter(client_mac_algo_list.__contains__, self.preferred_macs)
+                filter(client_mac_algo_list.__contains__, self._preferred_macs)
             )
             agreed_remote_macs = list(
-                filter(server_mac_algo_list.__contains__, self.preferred_macs)
+                filter(server_mac_algo_list.__contains__, self._preferred_macs)
             )
         if (len(agreed_local_macs) == 0) or (len(agreed_remote_macs) == 0):
-            raise IncompatiblePeer(
-                "Incompatible ssh server (no acceptable macs)"
-            )
+            raise SSHException("Incompatible ssh server (no acceptable macs)")
         self.local_mac = agreed_local_macs[0]
         self.remote_mac = agreed_remote_macs[0]
         self._log_agreement(
@@ -2544,13 +2373,13 @@ class Transport(threading.Thread, ClosingContextManager):
         if self.server_mode:
             agreed_remote_compression = list(
                 filter(
-                    self.preferred_compression.__contains__,
+                    self._preferred_compression.__contains__,
                     client_compress_algo_list,
                 )
             )
             agreed_local_compression = list(
                 filter(
-                    self.preferred_compression.__contains__,
+                    self._preferred_compression.__contains__,
                     server_compress_algo_list,
                 )
             )
@@ -2558,13 +2387,13 @@ class Transport(threading.Thread, ClosingContextManager):
             agreed_local_compression = list(
                 filter(
                     client_compress_algo_list.__contains__,
-                    self.preferred_compression,
+                    self._preferred_compression,
                 )
             )
             agreed_remote_compression = list(
                 filter(
                     server_compress_algo_list.__contains__,
-                    self.preferred_compression,
+                    self._preferred_compression,
                 )
             )
         if (
@@ -2573,11 +2402,11 @@ class Transport(threading.Thread, ClosingContextManager):
         ):
             msg = "Incompatible ssh server (no acceptable compression)"
             msg += " {!r} {!r} {!r}"
-            raise IncompatiblePeer(
+            raise SSHException(
                 msg.format(
                     agreed_local_compression,
                     agreed_remote_compression,
-                    self.preferred_compression,
+                    self._preferred_compression,
                 )
             )
         self.local_compression = agreed_local_compression[0]
@@ -2587,7 +2416,6 @@ class Transport(threading.Thread, ClosingContextManager):
             local=self.local_compression,
             remote=self.remote_compression,
         )
-        self._log(DEBUG, "=== End of kex handshake ===")
 
         # save for computing hash later...
         # now wait!  openssh has a bug (and others might too) where there are
@@ -2613,7 +2441,6 @@ class Transport(threading.Thread, ClosingContextManager):
         engine = self._get_cipher(
             self.remote_cipher, key_in, IV_in, self._DECRYPT
         )
-        etm = "etm@openssh.com" in self.remote_mac
         mac_size = self._mac_info[self.remote_mac]["size"]
         mac_engine = self._mac_info[self.remote_mac]["class"]
         # initial mac keys are done in the hash's natural size (not the
@@ -2623,7 +2450,7 @@ class Transport(threading.Thread, ClosingContextManager):
         else:
             mac_key = self._compute_key("F", mac_engine().digest_size)
         self.packetizer.set_inbound_cipher(
-            engine, block_size, mac_engine, mac_size, mac_key, etm=etm
+            engine, block_size, mac_engine, mac_size, mac_key
         )
         compress_in = self._compression_info[self.remote_compression][1]
         if compress_in is not None and (
@@ -2652,7 +2479,6 @@ class Transport(threading.Thread, ClosingContextManager):
         engine = self._get_cipher(
             self.local_cipher, key_out, IV_out, self._ENCRYPT
         )
-        etm = "etm@openssh.com" in self.local_mac
         mac_size = self._mac_info[self.local_mac]["size"]
         mac_engine = self._mac_info[self.local_mac]["class"]
         # initial mac keys are done in the hash's natural size (not the
@@ -2663,7 +2489,7 @@ class Transport(threading.Thread, ClosingContextManager):
             mac_key = self._compute_key("E", mac_engine().digest_size)
         sdctr = self.local_cipher.endswith("-ctr")
         self.packetizer.set_outbound_cipher(
-            engine, block_size, mac_engine, mac_size, mac_key, sdctr, etm=etm
+            engine, block_size, mac_engine, mac_size, mac_key, sdctr
         )
         compress_out = self._compression_info[self.local_compression][0]
         if compress_out is not None and (
@@ -2673,20 +2499,6 @@ class Transport(threading.Thread, ClosingContextManager):
             self.packetizer.set_outbound_compressor(compress_out())
         if not self.packetizer.need_rekey():
             self.in_kex = False
-        # If client indicated extension support, send that packet immediately
-        if (
-            self.server_mode
-            and self.server_sig_algs
-            and self._remote_ext_info == "ext-info-c"
-        ):
-            extensions = {"server-sig-algs": ",".join(self.preferred_pubkeys)}
-            m = Message()
-            m.add_byte(cMSG_EXT_INFO)
-            m.add_int(len(extensions))
-            for name, value in sorted(extensions.items()):
-                m.add_string(name)
-                m.add_string(value)
-            self._send_message(m)
         # we always expect to receive NEWKEYS now
         self._expect_packet(MSG_NEWKEYS)
 
@@ -2701,20 +2513,6 @@ class Transport(threading.Thread, ClosingContextManager):
             compress_in = self._compression_info[self.remote_compression][1]
             self._log(DEBUG, "Switching on inbound compression ...")
             self.packetizer.set_inbound_compressor(compress_in())
-
-    def _parse_ext_info(self, msg):
-        # Packet is a count followed by that many key-string to possibly-bytes
-        # pairs.
-        extensions = {}
-        for _ in range(msg.get_int()):
-            name = msg.get_text()
-            value = msg.get_string()
-            extensions[name] = value
-        self._log(DEBUG, "Got EXT_INFO: {}".format(extensions))
-        # NOTE: this should work ok in cases where a server sends /two/ such
-        # messages; the RFC explicitly states a 2nd one should overwrite the
-        # 1st.
-        self.server_extensions = extensions
 
     def _parse_newkeys(self, m):
         self._log(DEBUG, "Switch to new keys ...")
@@ -2983,7 +2781,6 @@ class Transport(threading.Thread, ClosingContextManager):
             self.lock.release()
 
     _handler_table = {
-        MSG_EXT_INFO: _parse_ext_info,
         MSG_NEWKEYS: _parse_newkeys,
         MSG_GLOBAL_REQUEST: _parse_global_request,
         MSG_REQUEST_SUCCESS: _parse_request_success,
@@ -3006,9 +2803,6 @@ class Transport(threading.Thread, ClosingContextManager):
     }
 
 
-# TODO 3.0: drop this, we barely use it ourselves, it badly replicates the
-# Transport-internal algorithm management, AND does so in a way which doesn't
-# honor newer things like disabled_algorithms!
 class SecurityOptions(object):
     """
     Simple object containing the security preferences of an ssh transport.

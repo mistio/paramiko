@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 """
 Some unit tests for the ssh2 protocol in Transport.
@@ -23,45 +23,46 @@ Some unit tests for the ssh2 protocol in Transport.
 from __future__ import with_statement
 
 from binascii import hexlify
-from contextlib import contextmanager
 import select
 import socket
 import time
 import threading
 import random
+from hashlib import sha1
 import unittest
 from mock import Mock
 
 from paramiko import (
-    AuthHandler,
-    ChannelException,
-    DSSKey,
-    Packetizer,
-    RSAKey,
-    SSHException,
-    AuthenticationException,
-    IncompatiblePeer,
+    Transport,
     SecurityOptions,
     ServerInterface,
-    Transport,
+    RSAKey,
+    DSSKey,
+    SSHException,
+    ChannelException,
+    Packetizer,
+    Channel,
+    AuthHandler,
 )
 from paramiko import AUTH_FAILED, AUTH_SUCCESSFUL
 from paramiko import OPEN_SUCCEEDED, OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 from paramiko.common import (
-    DEFAULT_MAX_PACKET_SIZE,
-    DEFAULT_WINDOW_SIZE,
-    MAX_WINDOW_SIZE,
-    MIN_PACKET_SIZE,
-    MIN_WINDOW_SIZE,
     MSG_KEXINIT,
-    MSG_USERAUTH_SUCCESS,
     cMSG_CHANNEL_WINDOW_ADJUST,
     cMSG_UNIMPLEMENTED,
+    MIN_PACKET_SIZE,
+    MIN_WINDOW_SIZE,
+    MAX_WINDOW_SIZE,
+    DEFAULT_WINDOW_SIZE,
+    DEFAULT_MAX_PACKET_SIZE,
+    MSG_NAMES,
+    MSG_UNIMPLEMENTED,
+    MSG_USERAUTH_SUCCESS,
 )
 from paramiko.py3compat import bytes, byte_chr
 from paramiko.message import Message
 
-from .util import needs_builtin, _support, requires_sha1_signing, slow
+from .util import needs_builtin, _support, slow
 from .loop import LoopSocket
 
 
@@ -83,9 +84,6 @@ class NullServer(ServerInterface):
     paranoid_did_public_key = False
     paranoid_key = DSSKey.from_private_key_file(_support("test_dss.key"))
 
-    def __init__(self, allowed_keys=None):
-        self.allowed_keys = allowed_keys if allowed_keys is not None else []
-
     def get_allowed_auths(self, username):
         if username == "slowdive":
             return "publickey,password"
@@ -93,11 +91,6 @@ class NullServer(ServerInterface):
 
     def check_auth_password(self, username, password):
         if (username == "slowdive") and (password == "pygmalion"):
-            return AUTH_SUCCESSFUL
-        return AUTH_FAILED
-
-    def check_auth_publickey(self, username, key):
-        if key in self.allowed_keys:
             return AUTH_SUCCESSFUL
         return AUTH_FAILED
 
@@ -165,7 +158,6 @@ class TransportTest(unittest.TestCase):
         self.socks.close()
         self.sockc.close()
 
-    # TODO: unify with newer contextmanager
     def setup_test_server(
         self, client_options=None, server_options=None, connect_kwargs=None
     ):
@@ -193,7 +185,7 @@ class TransportTest(unittest.TestCase):
         self.assertTrue(event.is_set())
         self.assertTrue(self.ts.is_active())
 
-    def test_security_options(self):
+    def test_1_security_options(self):
         o = self.tc.get_security_options()
         self.assertEqual(type(o), SecurityOptions)
         self.assertTrue(("aes256-cbc", "blowfish-cbc") != o.ciphers)
@@ -210,7 +202,7 @@ class TransportTest(unittest.TestCase):
         except TypeError:
             pass
 
-    def testb_security_options_reset(self):
+    def test_1b_security_options_reset(self):
         o = self.tc.get_security_options()
         # should not throw any exceptions
         o.ciphers = o.ciphers
@@ -219,17 +211,17 @@ class TransportTest(unittest.TestCase):
         o.kex = o.kex
         o.compression = o.compression
 
-    def test_compute_key(self):
-        self.tc.K = 123281095979686581523377256114209720774539068973101330872763622971399429481072519713536292772709507296759612401802191955568143056534122385270077606457721553469730659233569339356140085284052436697480759510519672848743794433460113118986816826624865291116513647975790797391795651716378444844877749505443714557929  # noqa
-        self.tc.H = b"\x0C\x83\x07\xCD\xE6\x85\x6F\xF3\x0B\xA9\x36\x84\xEB\x0F\x04\xC2\x52\x0E\x9E\xD3"  # noqa
+    def test_2_compute_key(self):
+        self.tc.K = 123281095979686581523377256114209720774539068973101330872763622971399429481072519713536292772709507296759612401802191955568143056534122385270077606457721553469730659233569339356140085284052436697480759510519672848743794433460113118986816826624865291116513647975790797391795651716378444844877749505443714557929
+        self.tc.H = b"\x0C\x83\x07\xCD\xE6\x85\x6F\xF3\x0B\xA9\x36\x84\xEB\x0F\x04\xC2\x52\x0E\x9E\xD3"
         self.tc.session_id = self.tc.H
         key = self.tc._compute_key("C", 32)
         self.assertEqual(
-            b"207E66594CA87C44ECCBA3B3CD39FDDB378E6FDB0F97C54B2AA0CFBF900CD995",  # noqa
+            b"207E66594CA87C44ECCBA3B3CD39FDDB378E6FDB0F97C54B2AA0CFBF900CD995",
             hexlify(key).upper(),
         )
 
-    def test_simple(self):
+    def test_3_simple(self):
         """
         verify that we can establish an ssh link with ourselves across the
         loopback sockets.  this is hardly "simple" but it's simpler than the
@@ -257,7 +249,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(True, self.tc.is_authenticated())
         self.assertEqual(True, self.ts.is_authenticated())
 
-    def test_long_banner(self):
+    def test_3a_long_banner(self):
         """
         verify that a long banner doesn't mess up the handshake.
         """
@@ -276,7 +268,7 @@ class TransportTest(unittest.TestCase):
         self.assertTrue(event.is_set())
         self.assertTrue(self.ts.is_active())
 
-    def test_special(self):
+    def test_4_special(self):
         """
         verify that the client can demand odd handshake settings, and can
         renegotiate keys in mid-stream.
@@ -297,7 +289,7 @@ class TransportTest(unittest.TestCase):
         self.ts.send_ignore(1024)
 
     @slow
-    def test_keepalive(self):
+    def test_5_keepalive(self):
         """
         verify that the keepalive will be sent.
         """
@@ -307,7 +299,7 @@ class TransportTest(unittest.TestCase):
         time.sleep(2)
         self.assertEqual("keepalive@lag.net", self.server._global_request)
 
-    def test_exec_command(self):
+    def test_6_exec_command(self):
         """
         verify that exec_command() does something reasonable.
         """
@@ -351,7 +343,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual("This is on stderr.\n", f.readline())
         self.assertEqual("", f.readline())
 
-    def test_channel_can_be_used_as_context_manager(self):
+    def test_6a_channel_can_be_used_as_context_manager(self):
         """
         verify that exec_command() does something reasonable.
         """
@@ -367,7 +359,7 @@ class TransportTest(unittest.TestCase):
                 self.assertEqual("Hello there.\n", f.readline())
                 self.assertEqual("", f.readline())
 
-    def test_invoke_shell(self):
+    def test_7_invoke_shell(self):
         """
         verify that invoke_shell() does something reasonable.
         """
@@ -381,18 +373,18 @@ class TransportTest(unittest.TestCase):
         chan.close()
         self.assertEqual("", f.readline())
 
-    def test_channel_exception(self):
+    def test_8_channel_exception(self):
         """
         verify that ChannelException is thrown for a bad open-channel request.
         """
         self.setup_test_server()
         try:
-            self.tc.open_channel("bogus")
+            chan = self.tc.open_channel("bogus")
             self.fail("expected exception")
         except ChannelException as e:
             self.assertTrue(e.code == OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED)
 
-    def test_exit_status(self):
+    def test_9_exit_status(self):
         """
         verify that get_exit_status() works.
         """
@@ -421,7 +413,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(23, chan.recv_exit_status())
         chan.close()
 
-    def test_select(self):
+    def test_A_select(self):
         """
         verify that select() on a channel works.
         """
@@ -476,7 +468,7 @@ class TransportTest(unittest.TestCase):
         # ...and now is closed.
         self.assertEqual(True, p._closed)
 
-    def test_renegotiate(self):
+    def test_B_renegotiate(self):
         """
         verify that a transport can correctly renegotiate mid-stream.
         """
@@ -500,7 +492,7 @@ class TransportTest(unittest.TestCase):
 
         schan.close()
 
-    def test_compression(self):
+    def test_C_compression(self):
         """
         verify that zlib compression is basically working.
         """
@@ -518,15 +510,14 @@ class TransportTest(unittest.TestCase):
         bytes2 = self.tc.packetizer._Packetizer__sent_bytes
         block_size = self.tc._cipher_info[self.tc.local_cipher]["block-size"]
         mac_size = self.tc._mac_info[self.tc.local_mac]["size"]
-        # tests show this is actually compressed to *52 bytes*!  including
-        # packet overhead!  nice!! :)
+        # tests show this is actually compressed to *52 bytes*!  including packet overhead!  nice!! :)
         self.assertTrue(bytes2 - bytes < 1024)
         self.assertEqual(16 + block_size + mac_size, bytes2 - bytes)
 
         chan.close()
         schan.close()
 
-    def test_x11(self):
+    def test_D_x11(self):
         """
         verify that an x11 port can be requested and opened.
         """
@@ -564,7 +555,7 @@ class TransportTest(unittest.TestCase):
         chan.close()
         schan.close()
 
-    def test_reverse_port_forwarding(self):
+    def test_E_reverse_port_forwarding(self):
         """
         verify that a client can ask the server to open a reverse port for
         forwarding.
@@ -572,7 +563,7 @@ class TransportTest(unittest.TestCase):
         self.setup_test_server()
         chan = self.tc.open_session()
         chan.exec_command("yes")
-        self.ts.accept(1.0)
+        schan = self.ts.accept(1.0)
 
         requested = []
 
@@ -603,7 +594,7 @@ class TransportTest(unittest.TestCase):
         self.tc.cancel_port_forward("127.0.0.1", port)
         self.assertTrue(self.server._listen is None)
 
-    def test_port_forwarding(self):
+    def test_F_port_forwarding(self):
         """
         verify that a client can forward new connections from a locally-
         forwarded port.
@@ -611,7 +602,7 @@ class TransportTest(unittest.TestCase):
         self.setup_test_server()
         chan = self.tc.open_session()
         chan.exec_command("yes")
-        self.ts.accept(1.0)
+        schan = self.ts.accept(1.0)
 
         # open a port on the "server" that the client will ask to forward to.
         greeting_server = socket.socket()
@@ -635,7 +626,7 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(b"Hello!\n", cs.recv(7))
         cs.close()
 
-    def test_stderr_select(self):
+    def test_G_stderr_select(self):
         """
         verify that select() on a channel works even if only stderr is
         receiving data.
@@ -674,7 +665,7 @@ class TransportTest(unittest.TestCase):
         schan.close()
         chan.close()
 
-    def test_send_ready(self):
+    def test_H_send_ready(self):
         """
         verify that send_ready() indicates when a send would not block.
         """
@@ -698,10 +689,9 @@ class TransportTest(unittest.TestCase):
         chan.close()
         self.assertEqual(chan.send_ready(), True)
 
-    def test_rekey_deadlock(self):
+    def test_I_rekey_deadlock(self):
         """
-        Regression test for deadlock when in-transit messages are received
-        after MSG_KEXINIT is sent
+        Regression test for deadlock when in-transit messages are received after MSG_KEXINIT is sent
 
         Note: When this test fails, it may leak threads.
         """
@@ -724,15 +714,12 @@ class TransportTest(unittest.TestCase):
         #      MSG_KEXINIT to the remote host.
         #
         # On the remote host (using any SSH implementation):
-        #   5. The MSG_CHANNEL_DATA is received, and MSG_CHANNEL_WINDOW_ADJUST
-        #      is sent.
-        #   6. The MSG_KEXINIT is received, and a corresponding MSG_KEXINIT is
-        #      sent.
+        #   5. The MSG_CHANNEL_DATA is received, and MSG_CHANNEL_WINDOW_ADJUST is sent.
+        #   6. The MSG_KEXINIT is received, and a corresponding MSG_KEXINIT is sent.
         #
         # In the main thread:
         #   7. The user's program calls Channel.send().
-        #   8. Channel.send acquires Channel.lock, then calls
-        #      Transport._send_user_message().
+        #   8. Channel.send acquires Channel.lock, then calls Transport._send_user_message().
         #   9. Transport._send_user_message waits for Transport.clear_to_send
         #      to be set (i.e., it waits for re-keying to complete).
         #      Channel.lock is still held.
@@ -867,7 +854,7 @@ class TransportTest(unittest.TestCase):
         schan.close()
         chan.close()
 
-    def test_sanitze_packet_size(self):
+    def test_J_sanitze_packet_size(self):
         """
         verify that we conform to the rfc of packet and window sizes.
         """
@@ -878,7 +865,7 @@ class TransportTest(unittest.TestCase):
         ]:
             self.assertEqual(self.tc._sanitize_packet_size(val), correct)
 
-    def test_sanitze_window_size(self):
+    def test_K_sanitze_window_size(self):
         """
         verify that we conform to the rfc of packet and window sizes.
         """
@@ -890,7 +877,7 @@ class TransportTest(unittest.TestCase):
             self.assertEqual(self.tc._sanitize_window_size(val), correct)
 
     @slow
-    def test_handshake_timeout(self):
+    def test_L_handshake_timeout(self):
         """
         verify that we can get a hanshake timeout.
         """
@@ -927,7 +914,7 @@ class TransportTest(unittest.TestCase):
             password="pygmalion",
         )
 
-    def test_select_after_close(self):
+    def test_M_select_after_close(self):
         """
         verify that select works when a channel is already closed.
         """
@@ -982,11 +969,11 @@ class TransportTest(unittest.TestCase):
             # send() accepts buffer instances
             sent = 0
             while sent < len(data):
-                sent += chan.send(buffer(data, sent, 8))  # noqa
+                sent += chan.send(buffer(data, sent, 8))
             self.assertEqual(sfile.read(len(data)), data)
 
             # sendall() accepts a buffer instance
-            chan.sendall(buffer(data))  # noqa
+            chan.sendall(buffer(data))
             self.assertEqual(sfile.read(len(data)), data)
 
     @needs_builtin("memoryview")
@@ -1114,342 +1101,3 @@ class TransportTest(unittest.TestCase):
         assert not self.ts.auth_handler.authenticated
         # Real fix's behavior
         self._expect_unimplemented()
-
-
-class AlgorithmDisablingTests(unittest.TestCase):
-    def test_preferred_lists_default_to_private_attribute_contents(self):
-        t = Transport(sock=Mock())
-        assert t.preferred_ciphers == t._preferred_ciphers
-        assert t.preferred_macs == t._preferred_macs
-        assert t.preferred_keys == t._preferred_keys
-        assert t.preferred_kex == t._preferred_kex
-
-    def test_preferred_lists_filter_disabled_algorithms(self):
-        t = Transport(
-            sock=Mock(),
-            disabled_algorithms={
-                "ciphers": ["aes128-cbc"],
-                "macs": ["hmac-md5"],
-                "keys": ["ssh-dss"],
-                "kex": ["diffie-hellman-group14-sha256"],
-            },
-        )
-        assert "aes128-cbc" in t._preferred_ciphers
-        assert "aes128-cbc" not in t.preferred_ciphers
-        assert "hmac-md5" in t._preferred_macs
-        assert "hmac-md5" not in t.preferred_macs
-        assert "ssh-dss" in t._preferred_keys
-        assert "ssh-dss" not in t.preferred_keys
-        assert "diffie-hellman-group14-sha256" in t._preferred_kex
-        assert "diffie-hellman-group14-sha256" not in t.preferred_kex
-
-    def test_implementation_refers_to_public_algo_lists(self):
-        t = Transport(
-            sock=Mock(),
-            disabled_algorithms={
-                "ciphers": ["aes128-cbc"],
-                "macs": ["hmac-md5"],
-                "keys": ["ssh-dss"],
-                "kex": ["diffie-hellman-group14-sha256"],
-                "compression": ["zlib"],
-            },
-        )
-        # Enable compression cuz otherwise disabling one option for it makes no
-        # sense...
-        t.use_compression(True)
-        # Effectively a random spot check, but kex init touches most/all of the
-        # algorithm lists so it's a good spot.
-        t._send_message = Mock()
-        t._send_kex_init()
-        # Cribbed from Transport._parse_kex_init, which didn't feel worth
-        # refactoring given all the vars involved :(
-        m = t._send_message.call_args[0][0]
-        m.rewind()
-        m.get_byte()  # the msg type
-        m.get_bytes(16)  # cookie, discarded
-        kexen = m.get_list()
-        server_keys = m.get_list()
-        ciphers = m.get_list()
-        m.get_list()
-        macs = m.get_list()
-        m.get_list()
-        compressions = m.get_list()
-        # OK, now we can actually check that our disabled algos were not
-        # included (as this message includes the full lists)
-        assert "aes128-cbc" not in ciphers
-        assert "hmac-md5" not in macs
-        assert "ssh-dss" not in server_keys
-        assert "diffie-hellman-group14-sha256" not in kexen
-        assert "zlib" not in compressions
-
-
-@contextmanager
-def server(
-    hostkey=None,
-    init=None,
-    server_init=None,
-    client_init=None,
-    connect=None,
-    pubkeys=None,
-    catch_error=False,
-):
-    """
-    SSH server contextmanager for testing.
-
-    :param hostkey:
-        Host key to use for the server; if None, loads
-        ``test_rsa.key``.
-    :param init:
-        Default `Transport` constructor kwargs to use for both sides.
-    :param server_init:
-        Extends and/or overrides ``init`` for server transport only.
-    :param client_init:
-        Extends and/or overrides ``init`` for client transport only.
-    :param connect:
-        Kwargs to use for ``connect()`` on the client.
-    :param pubkeys:
-        List of public keys for auth.
-    :param catch_error:
-        Whether to capture connection errors & yield from contextmanager.
-        Necessary for connection_time exception testing.
-    """
-    if init is None:
-        init = {}
-    if server_init is None:
-        server_init = {}
-    if client_init is None:
-        client_init = {}
-    if connect is None:
-        connect = dict(username="slowdive", password="pygmalion")
-    socks = LoopSocket()
-    sockc = LoopSocket()
-    sockc.link(socks)
-    tc = Transport(sockc, **dict(init, **client_init))
-    ts = Transport(socks, **dict(init, **server_init))
-
-    if hostkey is None:
-        hostkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-    ts.add_server_key(hostkey)
-    event = threading.Event()
-    server = NullServer(allowed_keys=pubkeys)
-    assert not event.is_set()
-    assert not ts.is_active()
-    assert tc.get_username() is None
-    assert ts.get_username() is None
-    assert not tc.is_authenticated()
-    assert not ts.is_authenticated()
-
-    err = None
-    # Trap errors and yield instead of raising right away;  otherwise callers
-    # cannot usefully deal with problems at connect time which stem from errors
-    # in the server side.
-    try:
-        ts.start_server(event, server)
-        tc.connect(**connect)
-
-        event.wait(1.0)
-        assert event.is_set()
-        assert ts.is_active()
-        assert tc.is_active()
-
-    except Exception as e:
-        if not catch_error:
-            raise
-        err = e
-
-    yield (tc, ts, err) if catch_error else (tc, ts)
-
-    tc.close()
-    ts.close()
-    socks.close()
-    sockc.close()
-
-
-_disable_sha2 = dict(
-    disabled_algorithms=dict(keys=["rsa-sha2-256", "rsa-sha2-512"])
-)
-_disable_sha1 = dict(disabled_algorithms=dict(keys=["ssh-rsa"]))
-_disable_sha2_pubkey = dict(
-    disabled_algorithms=dict(pubkeys=["rsa-sha2-256", "rsa-sha2-512"])
-)
-_disable_sha1_pubkey = dict(disabled_algorithms=dict(pubkeys=["ssh-rsa"]))
-
-
-class TestSHA2SignatureKeyExchange(unittest.TestCase):
-    # NOTE: these all rely on the default server() hostkey being RSA
-    # NOTE: these rely on both sides being properly implemented re: agreed-upon
-    # hostkey during kex being what's actually used. Truly proving that eg
-    # SHA512 was used, is quite difficult w/o super gross hacks. However, there
-    # are new tests in test_pkey.py which use known signature blobs to prove
-    # the SHA2 family was in fact used!
-
-    @requires_sha1_signing
-    def test_base_case_ssh_rsa_still_used_as_fallback(self):
-        # Prove that ssh-rsa is used if either, or both, participants have SHA2
-        # algorithms disabled
-        for which in ("init", "client_init", "server_init"):
-            with server(**{which: _disable_sha2}) as (tc, _):
-                assert tc.host_key_type == "ssh-rsa"
-
-    def test_kex_with_sha2_512(self):
-        # It's the default!
-        with server() as (tc, _):
-            assert tc.host_key_type == "rsa-sha2-512"
-
-    def test_kex_with_sha2_256(self):
-        # No 512 -> you get 256
-        with server(
-            init=dict(disabled_algorithms=dict(keys=["rsa-sha2-512"]))
-        ) as (tc, _):
-            assert tc.host_key_type == "rsa-sha2-256"
-
-    def _incompatible_peers(self, client_init, server_init):
-        with server(
-            client_init=client_init, server_init=server_init, catch_error=True
-        ) as (tc, ts, err):
-            # If neither side blew up then that's bad!
-            assert err is not None
-            # If client side blew up first, it'll be straightforward
-            if isinstance(err, IncompatiblePeer):
-                pass
-            # If server side blew up first, client sees EOF & we need to check
-            # the server transport for its saved error (otherwise it can only
-            # appear in log output)
-            elif isinstance(err, EOFError):
-                assert ts.saved_exception is not None
-                assert isinstance(ts.saved_exception, IncompatiblePeer)
-            # If it was something else, welp
-            else:
-                raise err
-
-    def test_client_sha2_disabled_server_sha1_disabled_no_match(self):
-        self._incompatible_peers(
-            client_init=_disable_sha2, server_init=_disable_sha1
-        )
-
-    def test_client_sha1_disabled_server_sha2_disabled_no_match(self):
-        self._incompatible_peers(
-            client_init=_disable_sha1, server_init=_disable_sha2
-        )
-
-    def test_explicit_client_hostkey_not_limited(self):
-        # Be very explicit about the hostkey on BOTH ends,
-        # and ensure it still ends up choosing sha2-512.
-        # (This is a regression test vs previous implementation which overwrote
-        # the entire preferred-hostkeys structure when given an explicit key as
-        # a client.)
-        hostkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(hostkey=hostkey, connect=dict(hostkey=hostkey)) as (tc, _):
-            assert tc.host_key_type == "rsa-sha2-512"
-
-
-class TestExtInfo(unittest.TestCase):
-    def test_ext_info_handshake(self):
-        with server() as (tc, _):
-            kex = tc._get_latest_kex_init()
-            assert kex["kex_algo_list"][-1] == "ext-info-c"
-            assert tc.server_extensions == {
-                "server-sig-algs": b"ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa,ssh-dss"  # noqa
-            }
-
-    def test_client_uses_server_sig_algs_for_pubkey_auth(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            server_init=dict(
-                disabled_algorithms=dict(pubkeys=["rsa-sha2-512"])
-            ),
-        ) as (tc, _):
-            assert tc.is_authenticated()
-            # Client settled on 256 despite itself not having 512 disabled
-            assert tc._agreed_pubkey_algorithm == "rsa-sha2-256"
-
-
-# TODO: these could move into test_auth.py but that badly needs refactoring
-# with this module anyways...
-class TestSHA2SignaturePubkeys(unittest.TestCase):
-    def test_pubkey_auth_honors_disabled_algorithms(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            init=dict(
-                disabled_algorithms=dict(
-                    pubkeys=["ssh-rsa", "rsa-sha2-256", "rsa-sha2-512"]
-                )
-            ),
-            catch_error=True,
-        ) as (_, _, err):
-            assert isinstance(err, SSHException)
-            assert "no RSA pubkey algorithms" in str(err)
-
-    def test_client_sha2_disabled_server_sha1_disabled_no_match(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            client_init=_disable_sha2_pubkey,
-            server_init=_disable_sha1_pubkey,
-            catch_error=True,
-        ) as (tc, ts, err):
-            assert isinstance(err, AuthenticationException)
-
-    def test_client_sha1_disabled_server_sha2_disabled_no_match(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            client_init=_disable_sha1_pubkey,
-            server_init=_disable_sha2_pubkey,
-            catch_error=True,
-        ) as (tc, ts, err):
-            assert isinstance(err, AuthenticationException)
-
-    @requires_sha1_signing
-    def test_ssh_rsa_still_used_when_sha2_disabled(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        # NOTE: this works because key obj comparison uses public bytes
-        # TODO: would be nice for PKey to grow a legit "give me another obj of
-        # same class but just the public bits" using asbytes()
-        with server(
-            pubkeys=[privkey], connect=dict(pkey=privkey), init=_disable_sha2
-        ) as (tc, _):
-            assert tc.is_authenticated()
-
-    def test_sha2_512(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            init=dict(
-                disabled_algorithms=dict(pubkeys=["ssh-rsa", "rsa-sha2-256"])
-            ),
-        ) as (tc, ts):
-            assert tc.is_authenticated()
-            assert tc._agreed_pubkey_algorithm == "rsa-sha2-512"
-
-    def test_sha2_256(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            init=dict(
-                disabled_algorithms=dict(pubkeys=["ssh-rsa", "rsa-sha2-512"])
-            ),
-        ) as (tc, ts):
-            assert tc.is_authenticated()
-            assert tc._agreed_pubkey_algorithm == "rsa-sha2-256"
-
-    def test_sha2_256_when_client_only_enables_256(self):
-        privkey = RSAKey.from_private_key_file(_support("test_rsa.key"))
-        with server(
-            pubkeys=[privkey],
-            connect=dict(pkey=privkey),
-            # Client-side only; server still accepts all 3.
-            client_init=dict(
-                disabled_algorithms=dict(pubkeys=["ssh-rsa", "rsa-sha2-512"])
-            ),
-        ) as (tc, ts):
-            assert tc.is_authenticated()
-            assert tc._agreed_pubkey_algorithm == "rsa-sha2-256"

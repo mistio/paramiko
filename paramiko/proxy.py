@@ -14,23 +14,15 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 
 import os
-import shlex
+from shlex import split as shlsplit
 import signal
 from select import select
 import socket
 import time
-
-# Try-and-ignore import so platforms w/o subprocess (eg Google App Engine) can
-# still import paramiko.
-subprocess, subprocess_import_error = None, None
-try:
-    import subprocess
-except ImportError as e:
-    subprocess_import_error = e
 
 from paramiko.ssh_exception import ProxyCommandFailure
 from paramiko.util import ClosingContextManager
@@ -56,15 +48,13 @@ class ProxyCommand(ClosingContextManager):
         :param str command_line:
             the command that should be executed and used as the proxy.
         """
-        if subprocess is None:
-            raise subprocess_import_error
-        self.cmd = shlex.split(command_line)
-        self.process = subprocess.Popen(
-            self.cmd,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            bufsize=0,
+        # NOTE: subprocess import done lazily so platforms without it (e.g.
+        # GAE) can still import us during overall Paramiko load.
+        from subprocess import Popen, PIPE
+
+        self.cmd = shlsplit(command_line)
+        self.process = Popen(
+            self.cmd, stdin=PIPE, stdout=PIPE, stderr=PIPE, bufsize=0
         )
         self.timeout = None
 

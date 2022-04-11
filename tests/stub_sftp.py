@@ -14,24 +14,25 @@
 #
 # You should have received a copy of the GNU Lesser General Public License
 # along with Paramiko; if not, write to the Free Software Foundation, Inc.,
-# 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301 USA.
+# 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA.
 
 """
 A stub SFTP server for loopback SFTP testing.
 """
 
 import os
+import sys
 
 from paramiko import (
-    AUTH_SUCCESSFUL,
-    OPEN_SUCCEEDED,
+    ServerInterface,
+    SFTPServerInterface,
+    SFTPServer,
     SFTPAttributes,
     SFTPHandle,
-    SFTPServer,
-    SFTPServerInterface,
-    SFTP_FAILURE,
     SFTP_OK,
-    ServerInterface,
+    SFTP_FAILURE,
+    AUTH_SUCCESSFUL,
+    OPEN_SUCCEEDED,
 )
 from paramiko.common import o666
 
@@ -64,8 +65,7 @@ class StubSFTPHandle(SFTPHandle):
 
 class StubSFTPServer(SFTPServerInterface):
     # assume current folder is a fine root
-    # (the tests always create and eventually delete a subfolder, so there
-    # shouldn't be any mess)
+    # (the tests always create and eventually delete a subfolder, so there shouldn't be any mess)
     ROOT = os.getcwd()
 
     def _realpath(self, path):
@@ -206,8 +206,7 @@ class StubSFTPServer(SFTPServerInterface):
             # compute relative to path
             abspath = os.path.join(os.path.dirname(path), target_path)
             if abspath[: len(self.ROOT)] != self.ROOT:
-                # this symlink isn't going to work anyway -- just break it
-                # immediately
+                # this symlink isn't going to work anyway -- just break it immediately
                 target_path = "<error>"
         try:
             os.symlink(target_path, path)
